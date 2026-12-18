@@ -1,0 +1,35 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+.ruff_cache/
+
+# Node
+node_modules/
+.next/
+out/
+dist/
+coverage/
+
+# Environment and local data
+.env
+.env.local
+.env.docker
+.env.docker.local
+storage/*
+!storage/.gitkeep
+storage-e2e/
+services/api/data/*
+!services/api/data/.gitkeep
+apps/web/test-results/
+apps/web/playwright-report/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log

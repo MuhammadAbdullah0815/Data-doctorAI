@@ -1,0 +1,117 @@
+name: data-doctor-ai
+
+x-api-environment: &api-environment
+  ENVIRONMENT: production
+  DEV_MODE: "false"
+  SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in the compose env file}
+  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-data_doctor}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the compose env file}@db:5432/${POSTGRES_DB:-data_doctor}
+  STORAGE_DIR: /data/storage
+  FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000}
+  SESSION_COOKIE: ${SESSION_COOKIE:-dd_session}
+  SESSION_DAYS: ${SESSION_DAYS:-7}
+  RESET_TOKEN_MINUTES: ${RESET_TOKEN_MINUTES:-30}
+  MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-100}
+  MAX_ROWS: ${MAX_ROWS:-200000}
+  MAX_COLUMNS: ${MAX_COLUMNS:-300}
+  JOB_WORKERS: ${JOB_WORKERS:-2}
+  JOB_MODE: external
+  JOB_POLL_SECONDS: ${JOB_POLL_SECONDS:-1}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_FROM: ${SMTP_FROM:-}
+  SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+  SMTP_SSL: ${SMTP_SSL:-false}
+  SMTP_TIMEOUT: ${SMTP_TIMEOUT:-10}
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-data_doctor}
+      POSTGRES_USER: ${POSTGRES_USER:-data_doctor}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the compose env file}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  api:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    restart: unless-stopped
+    command:
+      - sh
+      - -c
+      - alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000
+    environment: *api-environment
+    volumes:
+      - app_storage:/data/storage
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  worker:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker"]
+    environment: *api-environment
+    volumes:
+      - app_storage:/data/storage
+    depends_on:
+      api:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        API_PROXY_TARGET: http://api:8000
+    restart: unless-stopped
+    environment:
+      API_PROXY_TARGET: http://api:8000
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/login').then((r) => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+volumes:
+  postgres_data:
+  app_storage:
